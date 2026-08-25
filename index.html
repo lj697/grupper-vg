@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="da">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0c0e14" />
+    <title>Gruppedannelse | Viborg Gymnasium</title>
+    <link rel="stylesheet" href="./css/style.css" />
+  </head>
+  <body>
+    <div class="site-shell">
+      <header class="site-header">
+        <a class="site-logo" href="./index.html">
+          <div class="site-logo-text">
+            <strong>Gruppedannelse</strong>
+            <span>Viborg Gymnasium</span>
+          </div>
+        </a>
+        <nav class="site-nav">
+          <button type="button" class="button ghost" id="export-btn">Eksporter</button>
+          <label class="button secondary file-label">
+            Importér
+            <input type="file" id="import-input" accept=".json,application/json" hidden />
+          </label>
+        </nav>
+      </header>
+
+      <main class="site-main">
+        <div class="container">
+          <p id="flash" class="alert hidden" role="status"></p>
+
+          <section id="view-home">
+            <div class="page-hero">
+              <h1>Dine hold</h1>
+              <p>Opret hold, sæt restriktioner og dan grupper. Alt gemmes lokalt i denne browser — ingen server.</p>
+            </div>
+
+            <div class="card">
+              <h2>Nyt hold</h2>
+              <form id="new-hold-form" class="inline-form">
+                <label class="grow">
+                  Holdnavn
+                  <input type="text" id="new-hold-name" placeholder="fx 1.a eller Brobygning A" required />
+                </label>
+                <button type="submit" class="button primary">Opret hold</button>
+              </form>
+            </div>
+
+            <div id="hold-list" class="hold-grid"></div>
+          </section>
+
+          <section id="view-hold" class="hidden">
+            <div class="page-header">
+              <div class="brand">
+                <button type="button" class="button ghost back-btn" id="back-home-btn">← Alle hold</button>
+                <label class="hold-name-label">
+                  Holdnavn
+                  <input type="text" id="hold-name-input" />
+                </label>
+              </div>
+              <button type="button" class="button danger" id="delete-hold-btn">Slet hold</button>
+            </div>
+
+            <section id="result-wrap" class="card result-board hidden">
+              <div class="result-toolbar">
+                <div>
+                  <h2>Dine grupper</h2>
+                  <p id="form-status" class="hint result-summary"></p>
+                </div>
+                <div class="table-actions">
+                  <button type="button" class="button secondary" id="copy-btn">Kopiér</button>
+                  <button type="button" class="button secondary" id="print-btn">Print</button>
+                </div>
+              </div>
+              <p id="result-warnings" class="alert warning hidden"></p>
+              <div id="result-groups" class="group-grid"></div>
+            </section>
+
+            <div class="workspace">
+              <div class="workspace-setup">
+                <div class="card">
+                  <h2>Elever</h2>
+                  <p class="card-intro">Skriv ét navn pr. linje, eller tilføj dem enkeltvis.</p>
+                  <form id="add-students-form">
+                    <label>
+                      Navne
+                      <textarea id="new-students" rows="4" placeholder="Anna Andersen&#10;Benjamin Berg&#10;Clara Christiansen"></textarea>
+                    </label>
+                    <button type="submit" class="button primary">Tilføj</button>
+                  </form>
+                  <button type="button" class="button ghost student-toggle hidden" id="toggle-students">Vis liste</button>
+                  <ul id="student-list" class="person-list hidden"></ul>
+                </div>
+
+                <div class="card">
+                  <h2>Restriktioner</h2>
+                  <p class="card-intro">Personer, der ikke må komme i gruppe sammen.</p>
+                  <form id="restriction-form" class="inline-form wrap">
+                    <label class="grow">
+                      Elev
+                      <select id="restriction-a"></select>
+                    </label>
+                    <label class="grow">
+                      Må ikke med
+                      <select id="restriction-b"></select>
+                    </label>
+                    <button type="submit" class="button secondary">Tilføj</button>
+                  </form>
+                  <ul id="restriction-list" class="chip-list"></ul>
+                </div>
+
+                <div class="card">
+                  <h2>Undergrupper</h2>
+                  <p class="card-intro">
+                    Fx stærke elever. Vælg om de skal fordeles på alle grupper, eller helst sidde sammen.
+                  </p>
+                  <form id="subgroup-form" class="inline-form">
+                    <label class="grow">
+                      Navn
+                      <input type="text" id="new-subgroup-name" placeholder="fx Stærke elever" required />
+                    </label>
+                    <button type="submit" class="button secondary">Opret undergruppe</button>
+                  </form>
+                  <div id="subgroup-list"></div>
+                </div>
+              </div>
+
+              <div class="workspace-run">
+                <div class="card sticky-card">
+                  <h2>Dan grupper</h2>
+                  <p class="card-intro">Markér fraværende, vælg antal grupper eller gruppestørrelse, og dan grupper.</p>
+
+                  <fieldset class="absent-box">
+                    <legend>Fraværende (udelades)</legend>
+                    <div id="absent-list" class="check-grid"></div>
+                  </fieldset>
+
+                  <fieldset class="mode-box">
+                    <legend>Inddeling</legend>
+                    <label class="radio-row">
+                      <input type="radio" name="split-mode" value="count" checked />
+                      <span>Antal grupper</span>
+                    </label>
+                    <label class="radio-row">
+                      <input type="radio" name="split-mode" value="size" />
+                      <span>Gruppestørrelse</span>
+                    </label>
+                    <label>
+                      <span id="split-value-label">Antal grupper</span>
+                      <input type="number" id="split-value" min="1" step="1" value="4" />
+                    </label>
+                  </fieldset>
+
+                  <div class="table-actions">
+                    <button type="button" class="button primary" id="form-groups-btn">Dan grupper</button>
+                    <button type="button" class="button secondary" id="reshuffle-btn">Dan igen</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="./js/storage.js"></script>
+    <script src="./js/groups.js"></script>
+    <script src="./js/app.js"></script>
+  </body>
+</html>

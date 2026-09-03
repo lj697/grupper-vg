@@ -53,10 +53,57 @@ function smallestIndex(groups) {
   return best;
 }
 
-function assignOnce(students, groupCount, cannot, subgroups) {
+function pairKey(a, b) {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function groupPairs(groups) {
+  const pairs = new Set();
+  for (const group of groups) {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        pairs.add(pairKey(group[i].id, group[j].id));
+      }
+    }
+  }
+  return pairs;
+}
+
+function buildAvoidPairs(groups, subgroups) {
+  if (!groups?.length) return new Set();
+  const pairs = groupPairs(groups);
+  for (const sub of subgroups) {
+    if (subgroupPolicy(sub) !== "together") continue;
+    for (let i = 0; i < sub.studentIds.length; i += 1) {
+      for (let j = i + 1; j < sub.studentIds.length; j += 1) {
+        pairs.delete(pairKey(sub.studentIds[i], sub.studentIds[j]));
+      }
+    }
+  }
+  return pairs;
+}
+
+function overlapCount(groups, avoidPairs) {
+  if (!avoidPairs?.size) return 0;
+  let count = 0;
+  for (const group of groups) {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        if (avoidPairs.has(pairKey(group[i].id, group[j].id))) count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+function formerCount(group, studentId, avoidPairs) {
+  if (!avoidPairs?.size) return 0;
+  return group.filter((p) => avoidPairs.has(pairKey(p.id, studentId))).length;
+}
+
+function assignOnce(students, groupCount, cannot, subgroups, avoidPairs, cap) {
   const groups = Array.from({ length: groupCount }, () => []);
   const placed = new Set();
-  const cap = Math.ceil(students.length / groupCount);
 
   const togetherSubs = subgroups
     .filter((sub) => subgroupPolicy(sub) === "together" && sub.studentIds.length)
@@ -67,9 +114,9 @@ function assignOnce(students, groupCount, cannot, subgroups) {
     for (const member of members) {
       const idx = pickGroup(groups, member.id, cannot, (group) => {
         const fromSub = group.filter((p) => sub.studentIds.includes(p.id)).length;
-        const overflow = group.length >= cap ? 80 : 0;
-        const unopened = fromSub === 0 ? 400 : 0;
-        return overflow + unopened - fromSub * 12 + group.length;
+        if (group.length >= cap) return 100000;
+        if (fromSub > 0) return group.length - fromSub * 10;
+        return 500 + group.length;
       });
       const chosen = idx === -1 ? smallestIndex(groups) : idx;
       groups[chosen].push(member);
@@ -88,7 +135,8 @@ function assignOnce(students, groupCount, cannot, subgroups) {
       const idx = pickGroup(groups, member.id, cannot, (group, gi) => {
         const fromSub = group.filter((p) => sub.studentIds.includes(p.id)).length;
         const distance = (gi - cursor + groupCount) % groupCount;
-        return fromSub * 100 + group.length * 10 + distance;
+        const overflow = group.length >= cap ? 10000 : 0;
+        return overflow + formerCount(group, member.id, avoidPairs) * 80 + fromSub * 100 + group.length * 10 + distance;
       });
       const chosen = idx === -1 ? smallestIndex(groups) : idx;
       groups[chosen].push(member);
@@ -99,11 +147,14 @@ function assignOnce(students, groupCount, cannot, subgroups) {
 
   const rest = shuffle(students.filter((s) => !placed.has(s.id)));
   for (const member of rest) {
-    const idx = pickGroup(groups, member.id, cannot, (group) => group.length);
+    const idx = pickGroup(groups, member.id, cannot, (group) => {
+      const overflow = group.length >= cap ? 10000 : 0;
+      return overflow + formerCount(group, member.id, avoidPairs) * 80 + group.length;
+    });
     groups[idx === -1 ? smallestIndex(groups) : idx].push(member);
   }
 
-  balanceGroups(groups, cannot, subgroups);
+  balanceGroups(groups, cannot, subgroups, cap);
   return groups;
 }
 
@@ -113,7 +164,8 @@ function togetherSubgroupsFor(studentId, subgroups) {
   );
 }
 
-function mayMoveForBalance(student, fromGroup, toGroup, subgroups) {
+function mayMoveForBalance(student, fromGroup, toGroup, subgroups, cap) {
+  if (fromGroup.length > cap) return true;
   const together = togetherSubgroupsFor(student.id, subgroups);
   if (!together.length) return true;
   return together.every((sub) => {
@@ -124,23 +176,25 @@ function mayMoveForBalance(student, fromGroup, toGroup, subgroups) {
   });
 }
 
-function balanceGroups(groups, cannot, subgroups) {
+function balanceGroups(groups, cannot, subgroups, cap) {
   let moved = true;
   let guard = 0;
-  while (moved && guard < 40) {
+  while (moved && guard < 80) {
     moved = false;
     guard += 1;
     const lengths = groups.map((g) => g.length);
     const max = Math.max(...lengths);
     const min = Math.min(...lengths);
-    if (max - min <= 1) break;
+    if (max <= cap && max - min <= 1) break;
 
-    const from = lengths.indexOf(max);
-    const to = lengths.indexOf(min);
+    const from = lengths.findIndex((len) => len === max);
+    const to = lengths.findIndex((len) => len === min);
+    if (to === from) break;
     const candidate = groups[from].find(
       (student) =>
         canJoin(groups[to], student.id, cannot) &&
-        mayMoveForBalance(student, groups[from], groups[to], subgroups)
+        groups[to].length < cap &&
+        mayMoveForBalance(student, groups[from], groups[to], subgroups, cap)
     );
     if (!candidate) continue;
     groups[from].splice(groups[from].indexOf(candidate), 1);
@@ -149,7 +203,7 @@ function balanceGroups(groups, cannot, subgroups) {
   }
 }
 
-function scoreGroups(groups, cannot, subgroups) {
+function scoreGroups(groups, cannot, subgroups, avoidPairs, cap) {
   let score = 0;
   const warnings = [];
 
@@ -165,7 +219,12 @@ function scoreGroups(groups, cannot, subgroups) {
   }
 
   const lengths = groups.map((g) => g.length);
-  score += (Math.max(...lengths) - Math.min(...lengths)) * 8;
+  score += (Math.max(...lengths) - Math.min(...lengths)) * 25;
+  if (cap) {
+    for (const group of groups) {
+      if (group.length > cap) score += (group.length - cap) * 800;
+    }
+  }
 
   for (const sub of subgroups) {
     const policy = subgroupPolicy(sub);
@@ -180,13 +239,6 @@ function scoreGroups(groups, cannot, subgroups) {
       const unavoidable = Math.max(0, groups.length - presentCount);
       const extraUncovered = Math.max(0, uncovered - unavoidable);
       score += extraUncovered * 220;
-      if (extraUncovered > 0) {
-        warnings.push(`Ikke alle grupper fik nogen fra «${sub.name}».`);
-      } else if (presentCount < groups.length) {
-        warnings.push(
-          `«${sub.name}» har ${presentCount} til stede, så ${groups.length - presentCount} grupper må stå uden.`
-        );
-      }
 
       const subMax = Math.max(...counts);
       const subMin = Math.min(...counts.filter((n) => n > 0).concat([subMax]));
@@ -194,20 +246,19 @@ function scoreGroups(groups, cannot, subgroups) {
     }
 
     if (policy === "together") {
+      const packCap = cap || Math.max(...lengths, 1);
       const occupied = counts.filter((n) => n > 0).length;
-      const cap = Math.max(...groups.map((g) => g.length), 1);
-      const minNeeded = Math.max(1, Math.ceil(presentCount / cap));
+      const minNeeded = Math.max(1, Math.ceil(presentCount / packCap));
       const extraSplits = Math.max(0, occupied - minNeeded);
       score += extraSplits * 200;
-      if (extraSplits > 0) {
-        warnings.push(
-          `Eleverne i «${sub.name}» sidder i ${occupied} grupper. Helst ${minNeeded}, så de er mere samlet.`
-        );
-      }
       if (presentCount > 1) {
         score += counts.filter((n) => n === 1).length * 20;
       }
     }
+  }
+
+  if (avoidPairs?.size) {
+    score += overlapCount(groups, avoidPairs) * 90;
   }
 
   return { score, warnings: unique(warnings) };
@@ -217,7 +268,7 @@ function unique(items) {
   return [...new Set(items)];
 }
 
-function formGroups({ students, absentIds, restrictions, subgroups, mode, value }) {
+function formGroups({ students, absentIds, restrictions, subgroups, mode, value, avoidPairs }) {
   const present = students.filter((s) => !absentIds.includes(s.id));
   if (!present.length) {
     throw new Error("Der er ingen elever at danne grupper af. Fjern fravær, eller tilføj navne.");
@@ -225,10 +276,13 @@ function formGroups({ students, absentIds, restrictions, subgroups, mode, value 
 
   const requested = Math.max(1, Math.floor(Number(value) || 1));
   let groupCount;
+  let cap;
   if (mode === "size") {
+    cap = requested;
     groupCount = Math.max(1, Math.min(present.length, Math.ceil(present.length / requested)));
   } else {
     groupCount = Math.max(1, Math.min(present.length, requested));
+    cap = Math.ceil(present.length / groupCount);
   }
 
   const cannot = buildCannotMap(restrictions);
@@ -238,10 +292,10 @@ function formGroups({ students, absentIds, restrictions, subgroups, mode, value 
   }));
 
   let best = null;
-  const attempts = 350;
+  const attempts = avoidPairs?.size ? 700 : 350;
   for (let i = 0; i < attempts; i += 1) {
-    const groups = assignOnce(present, groupCount, cannot, activeSubs);
-    const ranked = scoreGroups(groups, cannot, activeSubs);
+    const groups = assignOnce(present, groupCount, cannot, activeSubs, avoidPairs, cap);
+    const ranked = scoreGroups(groups, cannot, activeSubs, avoidPairs, cap);
     if (!best || ranked.score < best.score) {
       best = { groups, ...ranked };
     }

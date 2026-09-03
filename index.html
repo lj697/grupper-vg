@@ -68,25 +68,39 @@
                   <p id="form-status" class="hint result-summary"></p>
                 </div>
                 <div class="table-actions">
+                  <button type="button" class="button primary" id="save-groups-btn">Gem grupper</button>
                   <button type="button" class="button secondary" id="copy-btn">Kopiér</button>
                   <button type="button" class="button secondary" id="print-btn">Print</button>
                 </div>
               </div>
               <p id="result-warnings" class="alert warning hidden"></p>
+              <p class="hint drag-hint">Træk et navn over i en anden gruppe, hvis du vil rette manuelt.</p>
               <div id="result-groups" class="group-grid"></div>
+              <p id="groups-ready-note" class="hint groups-ready-note">Grupperne er klar. Gem dem, hvis du vil bruge fordelingen igen.</p>
+            </section>
+
+            <section id="saved-wrap" class="card hidden">
+              <h2>Gemte grupper</h2>
+              <p class="card-intro">Tidligere fordelinger for dette hold. Tryk på en dato for at se den igen.</p>
+              <ul id="saved-list" class="saved-list"></ul>
             </section>
 
             <div class="workspace">
               <div class="workspace-setup">
                 <div class="card">
                   <h2>Elever</h2>
-                  <p class="card-intro">Skriv ét navn pr. linje, eller tilføj dem enkeltvis.</p>
+                  <p class="card-intro">
+                    Skriv ét navn pr. linje, eller kopiér holdlisten fra Lectio (Excel-format) og importér den.
+                  </p>
                   <form id="add-students-form">
                     <label>
                       Navne
                       <textarea id="new-students" rows="4" placeholder="Anna Andersen&#10;Benjamin Berg&#10;Clara Christiansen"></textarea>
                     </label>
-                    <button type="submit" class="button primary">Tilføj</button>
+                    <div class="table-actions">
+                      <button type="submit" class="button primary">Tilføj</button>
+                      <button type="button" class="button secondary" id="import-clipboard-btn">Importér fra udklipsholder</button>
+                    </div>
                   </form>
                   <button type="button" class="button ghost student-toggle hidden" id="toggle-students">Vis liste</button>
                   <ul id="student-list" class="person-list hidden"></ul>
@@ -153,7 +167,6 @@
 
                   <div class="table-actions">
                     <button type="button" class="button primary" id="form-groups-btn">Dan grupper</button>
-                    <button type="button" class="button secondary" id="reshuffle-btn">Dan igen</button>
                   </div>
                 </div>
               </div>
@@ -165,6 +178,7 @@
 
     <script src="./js/storage.js"></script>
     <script src="./js/groups.js"></script>
+    <script src="./js/lectio.js"></script>
     <script src="./js/app.js"></script>
   </body>
 </html>

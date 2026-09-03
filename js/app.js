@@ -92,7 +92,7 @@ function renderStudents(hold) {
     .map(
       (s) => `
         <li class="person-row">
-          <span>${escapeHtml(s.name)}</span>
+          <input type="text" class="student-name-input" data-rename-student="${escapeHtml(s.id)}" value="${escapeHtml(s.name)}" aria-label="Navn" />
           <button type="button" class="button danger tiny" data-remove-student="${escapeHtml(s.id)}">Fjern</button>
         </li>`
     )
@@ -149,7 +149,7 @@ function renderSubgroups(hold) {
             </label>
             <label>
               <input type="radio" name="policy-${escapeHtml(sub.id)}" data-policy="${escapeHtml(sub.id)}" value="together" ${policy === "together" ? "checked" : ""} />
-              Hold dem samlet — så vidt muligt i samme gruppe
+              Hold dem samlet — i så få grupper som muligt, uden at overskride størrelsen
             </label>
           </fieldset>
           <div class="sub-students">${chips || "<span class='hint'>Tilføj elever først.</span>"}</div>
@@ -175,6 +175,98 @@ function renderAbsentees(hold) {
     .join("");
 }
 
+function ensureSavedSets(hold) {
+  if (!Array.isArray(hold.savedSets)) hold.savedSets = [];
+  return hold.savedSets;
+}
+
+function formatSavedAt(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Ukendt dato";
+  return date.toLocaleString("da-DK", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function renderSaved(hold) {
+  const wrap = $("saved-wrap");
+  const list = $("saved-list");
+  const saved = ensureSavedSets(hold);
+  if (!saved.length) {
+    wrap.classList.add("hidden");
+    list.innerHTML = "";
+    return;
+  }
+
+  wrap.classList.remove("hidden");
+  list.innerHTML = saved
+    .map(
+      (item) => `
+        <li class="saved-row">
+          <button type="button" class="saved-open" data-open-saved="${escapeHtml(item.id)}">
+            <strong>${escapeHtml(formatSavedAt(item.savedAt))}</strong>
+            <span>${item.groupCount} grupper · ${item.presentCount} elever</span>
+          </button>
+          <button type="button" class="button danger tiny" data-delete-saved="${escapeHtml(item.id)}">Slet</button>
+        </li>`
+    )
+    .join("");
+}
+
+function saveCurrentGroups() {
+  const hold = currentHold();
+  if (!hold?.lastResult?.groups?.length) {
+    showFlash("Der er ingen grupper at gemme. Dan grupper først.", "error");
+    return;
+  }
+  ensureSavedSets(hold).unshift({
+    id: uid(),
+    savedAt: new Date().toISOString(),
+    groups: JSON.parse(JSON.stringify(hold.lastResult.groups)),
+    groupCount: hold.lastResult.groupCount,
+    presentCount: hold.lastResult.presentCount,
+    mode: hold.lastResult.mode,
+    value: hold.lastResult.value,
+  });
+  persist();
+  renderSaved(hold);
+  showFlash("Grupperne er gemt.", "success");
+}
+
+function openSavedSet(id) {
+  const hold = currentHold();
+  if (!hold) return;
+  const item = ensureSavedSets(hold).find((s) => s.id === id);
+  if (!item) return;
+  hold.lastResult = {
+    groups: JSON.parse(JSON.stringify(item.groups)),
+    warnings: [],
+    presentCount: item.presentCount,
+    groupCount: item.groupCount,
+    mode: item.mode,
+    value: item.value,
+  };
+  persist();
+  renderResult(hold, { scroll: true });
+  showFlash(`Viser grupper gemt ${formatSavedAt(item.savedAt)}.`, "success");
+}
+
+function deleteSavedSet(id) {
+  const hold = currentHold();
+  if (!hold) return;
+  const item = ensureSavedSets(hold).find((s) => s.id === id);
+  if (!item) return;
+  if (!confirm(`Slet grupperne fra ${formatSavedAt(item.savedAt)}?`)) return;
+  hold.savedSets = hold.savedSets.filter((s) => s.id !== id);
+  persist();
+  renderSaved(hold);
+  showFlash("De gemte grupper er slettet.", "success");
+}
+
 function renderResult(hold, { scroll = false } = {}) {
   const wrap = $("result-wrap");
   const result = hold.lastResult;
@@ -194,13 +286,21 @@ function renderResult(hold, { scroll = false } = {}) {
 
   $("result-groups").innerHTML = result.groups
     .map((group, i) => {
-      const items = group.map((p) => `<li>${escapeHtml(p.name)}</li>`).join("");
-      return `<article class="group-card"><h3>Gruppe ${i + 1} · ${group.length}</h3><ol>${items}</ol></article>`;
+      const items = group
+        .map(
+          (p) =>
+            `<li draggable="true" data-student-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</li>`
+        )
+        .join("");
+      return `<article class="group-card" data-group-index="${i}"><h3>Gruppe ${i + 1} · ${group.length}</h3><ol>${items}</ol></article>`;
     })
     .join("");
 
   const mode = result.mode === "size" ? `ca. ${result.value} pr. gruppe` : `${result.groupCount} grupper`;
   $("form-status").textContent = `${result.presentCount} elever fordelt i ${result.groupCount} grupper (${mode}).`;
+  $("groups-ready-note").textContent = result.reshuffled
+    ? "Nye grupper — så vidt muligt uden de samme makkere. Gem dem, hvis du vil bruge fordelingen igen."
+    : "Grupperne er klar. Gem dem, hvis du vil bruge fordelingen igen.";
 
   if (scroll) {
     wrap.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -222,6 +322,7 @@ function renderHold() {
   renderSubgroups(hold);
   renderAbsentees(hold);
   renderResult(hold);
+  renderSaved(hold);
 }
 
 function openHold(id) {
@@ -241,6 +342,11 @@ function runGrouping() {
   const mode = document.querySelector('input[name="split-mode"]:checked').value;
   const value = Number($("split-value").value);
   hold.lastAbsent = selectedAbsentIds();
+  const sameType =
+    hold.lastResult?.groups?.length &&
+    hold.lastResult.mode === mode &&
+    Number(hold.lastResult.value) === value;
+  const avoidPairs = sameType ? buildAvoidPairs(hold.lastResult.groups, hold.subgroups) : null;
   try {
     const result = formGroups({
       students: hold.students,
@@ -249,14 +355,35 @@ function runGrouping() {
       subgroups: hold.subgroups,
       mode,
       value,
+      avoidPairs,
     });
-    hold.lastResult = { ...result, mode, value };
+    hold.lastResult = { ...result, mode, value, reshuffled: sameType };
     persist();
     renderResult(hold, { scroll: true });
-    showFlash("Grupperne ligger øverst på siden.", "success");
   } catch (error) {
     showFlash(error.message, "error");
   }
+}
+
+function moveStudent(studentId, fromIndex, toIndex) {
+  const hold = currentHold();
+  if (!hold?.lastResult?.groups || fromIndex === toIndex) return;
+  const groups = hold.lastResult.groups;
+  const from = groups[fromIndex];
+  const to = groups[toIndex];
+  if (!from || !to) return;
+  const idx = from.findIndex((p) => p.id === studentId);
+  if (idx === -1) return;
+  const [student] = from.splice(idx, 1);
+  to.push(student);
+  hold.lastResult.sizes = groups.map((g) => g.length);
+  hold.lastResult.warnings = scoreGroups(
+    groups,
+    buildCannotMap(hold.restrictions),
+    hold.subgroups
+  ).warnings;
+  persist();
+  renderResult(hold);
 }
 
 $("new-hold-form").addEventListener("submit", (event) => {
@@ -271,6 +398,7 @@ $("new-hold-form").addEventListener("submit", (event) => {
     subgroups: [],
     lastAbsent: [],
     lastResult: null,
+    savedSets: [],
   };
   state.data.holds.push(hold);
   persist();
@@ -307,27 +435,151 @@ $("delete-hold-btn").addEventListener("click", () => {
   renderHome();
 });
 
+function addStudentsToHold(hold, names) {
+  const incoming = [];
+  const seenIncoming = new Set();
+  let skipped = 0;
+  const existingKeys = new Set(
+    hold.students.map((s) => (s.fullName || s.name).toLowerCase())
+  );
+
+  for (const raw of names) {
+    const fullName = cleanPersonName(raw);
+    if (!fullName) continue;
+    const key = fullName.toLowerCase();
+    if (existingKeys.has(key) || seenIncoming.has(key)) {
+      skipped += 1;
+      continue;
+    }
+    seenIncoming.add(key);
+    incoming.push(fullName);
+  }
+
+  const displays = shortDisplayNames(
+    incoming,
+    hold.students.map((s) => s.name)
+  );
+  for (let i = 0; i < incoming.length; i += 1) {
+    hold.students.push({
+      id: uid(),
+      name: displays[i],
+      fullName: incoming[i],
+    });
+  }
+  return { added: incoming.length, skipped };
+}
+
+function renameStudent(id, nextName) {
+  const hold = currentHold();
+  if (!hold) return;
+  const student = hold.students.find((s) => s.id === id);
+  const name = nextName.trim();
+  if (!student || !name || student.name === name) return;
+  student.name = name;
+  if (hold.lastResult?.groups) {
+    for (const group of hold.lastResult.groups) {
+      for (const person of group) {
+        if (person.id === student.id) person.name = name;
+      }
+    }
+  }
+  persist();
+  fillPersonSelects(hold);
+  renderRestrictions(hold);
+  renderSubgroups(hold);
+  renderAbsentees(hold);
+  renderResult(hold);
+}
+
+function namesFromTypedInput(raw) {
+  if (looksLikeLectioList(raw)) {
+    return parseLectioList(raw);
+  }
+  return raw
+    .split(/\r?\n/)
+    .map((n) => n.trim())
+    .filter(Boolean);
+}
+
+function importParsedStudents(names, sourceLabel) {
+  const hold = currentHold();
+  if (!hold) return;
+  if (!names.length) {
+    showFlash("Fandt ingen elever i Lectio-listen. Lærere springes over.", "error");
+    return;
+  }
+  const { added, skipped } = addStudentsToHold(hold, names);
+  persist();
+  $("new-students").value = "";
+  renderHold();
+  const extra = skipped ? ` ${skipped} fandtes allerede.` : "";
+  showFlash(`${sourceLabel}: ${added} elever tilføjet.${extra}`, "success");
+}
+
+async function importFromClipboard() {
+  try {
+    const { text, html } = await readLectioClipboard();
+    const names = parseLectioList(text, html);
+    importParsedStudents(names, "Import fra udklipsholder");
+  } catch {
+    $("new-students").focus();
+    showFlash(
+      "Browseren gav ikke adgang til udklipsholderen. Sæt listen ind i feltet med Ctrl+V og tryk Tilføj.",
+      "error"
+    );
+  }
+}
+
 $("add-students-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const hold = currentHold();
   if (!hold) return;
-  const names = $("new-students")
-    .value.split(/\r?\n/)
-    .map((n) => n.trim())
-    .filter(Boolean);
-  if (!names.length) return;
-  for (const name of names) {
-    hold.students.push({ id: uid(), name });
+  const raw = $("new-students").value;
+  const names = namesFromTypedInput(raw);
+  if (!names.length) {
+    if (looksLikeLectioList(raw)) {
+      showFlash("Fandt ingen elever i Lectio-listen. Lærere springes over.", "error");
+    }
+    return;
   }
-  $("new-students").value = "";
-  persist();
-  renderHold();
+  importParsedStudents(names, looksLikeLectioList(raw) ? "Lectio-import" : "Tilføjet");
+});
+
+$("import-clipboard-btn").addEventListener("click", importFromClipboard);
+
+$("new-students").addEventListener("paste", (event) => {
+  const html = event.clipboardData?.getData("text/html") || "";
+  const text = event.clipboardData?.getData("text/plain") || "";
+  if (!looksLikeLectioList(text) && !looksLikeLectioList(html)) return;
+  const names = parseLectioList(text, html);
+  if (!names.length) return;
+  event.preventDefault();
+  importParsedStudents(names, "Import fra udklipsholder");
 });
 
 $("toggle-students").addEventListener("click", () => {
   state.studentsListOpen = !state.studentsListOpen;
   const hold = currentHold();
   if (hold) renderStudents(hold);
+});
+
+$("student-list").addEventListener("change", (event) => {
+  const input = event.target.closest("[data-rename-student]");
+  if (!input) return;
+  renameStudent(input.dataset.renameStudent, input.value);
+  if (!input.value.trim()) {
+    const hold = currentHold();
+    const student = hold?.students.find((s) => s.id === input.dataset.renameStudent);
+    if (student) input.value = student.name;
+  }
+});
+
+$("student-list").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  const input = event.target.closest("[data-rename-student]");
+  if (!input) return;
+  event.preventDefault();
+  input.blur();
 });
 
 $("student-list").addEventListener("click", (event) => {
@@ -436,7 +688,18 @@ document.querySelectorAll('input[name="split-mode"]').forEach((radio) => {
 });
 
 $("form-groups-btn").addEventListener("click", runGrouping);
-$("reshuffle-btn").addEventListener("click", runGrouping);
+
+$("save-groups-btn").addEventListener("click", saveCurrentGroups);
+
+$("saved-list").addEventListener("click", (event) => {
+  const openBtn = event.target.closest("[data-open-saved]");
+  if (openBtn) {
+    openSavedSet(openBtn.dataset.openSaved);
+    return;
+  }
+  const deleteBtn = event.target.closest("[data-delete-saved]");
+  if (deleteBtn) deleteSavedSet(deleteBtn.dataset.deleteSaved);
+});
 
 $("copy-btn").addEventListener("click", async () => {
   const hold = currentHold();
@@ -479,6 +742,49 @@ $("absent-list").addEventListener("change", () => {
   if (!hold) return;
   hold.lastAbsent = selectedAbsentIds();
   persist();
+});
+
+const groupGrid = $("result-groups");
+groupGrid.addEventListener("dragstart", (event) => {
+  const item = event.target.closest("li[data-student-id]");
+  if (!item) return;
+  const card = item.closest("[data-group-index]");
+  item.classList.add("dragging");
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", item.dataset.studentId);
+  event.dataTransfer.setData("text/from-group", card.dataset.groupIndex);
+});
+
+groupGrid.addEventListener("dragend", (event) => {
+  event.target.closest("li")?.classList.remove("dragging");
+  groupGrid.querySelectorAll(".drag-over").forEach((el) => el.classList.remove("drag-over"));
+});
+
+groupGrid.addEventListener("dragover", (event) => {
+  const card = event.target.closest(".group-card");
+  if (!card) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  card.classList.add("drag-over");
+});
+
+groupGrid.addEventListener("dragleave", (event) => {
+  const card = event.target.closest(".group-card");
+  if (!card) return;
+  if (card.contains(event.relatedTarget)) return;
+  card.classList.remove("drag-over");
+});
+
+groupGrid.addEventListener("drop", (event) => {
+  const card = event.target.closest(".group-card");
+  if (!card) return;
+  event.preventDefault();
+  card.classList.remove("drag-over");
+  const studentId = event.dataTransfer.getData("text/plain");
+  const fromIndex = Number(event.dataTransfer.getData("text/from-group"));
+  const toIndex = Number(card.dataset.groupIndex);
+  if (!studentId || Number.isNaN(fromIndex) || Number.isNaN(toIndex)) return;
+  moveStudent(studentId, fromIndex, toIndex);
 });
 
 renderHome();
